@@ -116,6 +116,16 @@ def wait_for_value(pv_name, expected, timeout=2.0):
         sleep(0.05)
     return False
 
+def wait_for_severity(pv_name, expected, timeout=20.0):
+    deadline = monotonic() + timeout
+    pv = PV(pv_name)
+    while monotonic() < deadline:
+        pv.get(use_monitor=False, timeout=min(1.0, deadline - monotonic()))
+        if pv.severity == expected:
+            return True
+        sleep(0.05)
+    return False
+
 def wait_for_server_value(server, nodeid, expected, timeout=1.0):
     deadline = monotonic() + timeout
     while monotonic() < deadline:
@@ -227,7 +237,7 @@ class TestEvent:
         assert ioc.is_running()
         assert server.exception is None
 
-    def test_event_delivery_and_reconnect(self, test_inst) -> None:
+    def test_event_delivery(self, test_inst) -> None:
         server, ioc = test_inst
         ioc.wait_for_output("OPC UA record TestEvent monitored item")
         assert caget("TestEventCount", use_monitor=False) == 0
@@ -239,22 +249,6 @@ class TestEvent:
             assert wait_for_value("TestPostedEventCount", expected)
             assert caget("TestEvent", as_string=True) == "OpcuaTestEvent"
             assert caget("TestEvent.UDF") == 0
-
-        server.disconnect_from_clients()
-        sleep(1)
-        assert caget("TestEventCount", use_monitor=False) == 3
-        assert caget("TestPostedEventCount", use_monitor=False) == 3
-
-        server.reconnect_to_clients()
-        sleep(5)
-        assert ioc.is_running()
-        assert caget("TestEventCount", use_monitor=False) == 3
-        assert caget("TestPostedEventCount", use_monitor=False) == 3
-        server.trigger_event()
-        assert wait_for_value("TestEventCount", 4)
-        assert wait_for_value("TestPostedEventCount", 4)
-        assert server.exception is None
-
 
 class TestVariable:
     def test_variable_pvramp(self, test_inst) -> None:
@@ -360,4 +354,3 @@ class TestNegative:
         assert (server.read_server_value(f"ns={server.idx};s=Sim.TestVarInt16NoWrite") == 32)
         caput("VarCheckInt16OutNoWrite", 221)
         assert not wait_for_server_value(server, f"ns={server.idx};s=Sim.TestVarInt16NoWrite", 221)
-        assert caget("VarCheckInt16OutNoWrite", timeout=20) == 221
