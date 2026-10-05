@@ -2552,25 +2552,28 @@ SessionOpen62541::connectionStatusChanged (
                               << items.size() << " items"
                               << std::endl;
                 }
-                auto cargo = std::vector<std::shared_ptr<ReadRequest>>(items.size());
-                unsigned int i = 0;
+                auto cargo = std::vector<std::shared_ptr<ReadRequest>>();
+                cargo.reserve(items.size());
                 for (auto it : items) {
+                    if (it->linkinfo.isEvent)
+                        continue;
                     it->setState(ConnectionStatus::initialRead);
-                    cargo[i] = std::make_shared<ReadRequest>();
-                    cargo[i]->item = it;
-                    cargo[i]->initialRead = true;
-                    i++;
+                    auto request = std::make_shared<ReadRequest>();
+                    request->item = it;
+                    request->initialRead = true;
+                    cargo.push_back(request);
                 }
                 // The worker thread adds the monitored items once the initial
                 // reads are done (see addMonitoredItemsAfterInitialRead()).
                 // Must not wait for that here: we are holding clientlock,
                 // which the reader thread needs to send the requests.
                 initialReadOps.clear();
-                initialReadsPending = static_cast<unsigned int>(items.size());
+                initialReadsPending = static_cast<unsigned int>(cargo.size());
                 monitoredItemsPending = true;
                 // status needs to be updated before requests are being issued
                 sessionState = newSessionState;
-                reader.pushRequest(cargo, menuPriorityHIGH);
+                if (!cargo.empty())
+                    reader.pushRequest(cargo, menuPriorityHIGH);
                 break;
             }
 

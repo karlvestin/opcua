@@ -60,6 +60,7 @@
 #include <waveformRecord.h>
 #include <aaiRecord.h>
 #include <aaoRecord.h>
+#include <eventRecord.h>
 
 #include <epicsExport.h>  // defines epicsExportSharedSymbols
 #include "opcuaItemRecord.h"
@@ -100,7 +101,8 @@ opcua_add_record (dbCommon *prec)
         } else {
             pcon->pitem = pcon->plinkinfo->item;
         }
-        DataElement::addElementToTree(pcon->pitem, pcon.get(), pcon->plinkinfo->elementPath);
+        if (!pcon->plinkinfo->isEvent)
+            DataElement::addElementToTree(pcon->pitem, pcon.get(), pcon->plinkinfo->elementPath);
         prec->dpvt = pcon.release();
         return 0;
     } catch(std::exception& e) {
@@ -1272,6 +1274,14 @@ opcua_write_array (REC *prec)
     return ret;
 }
 
+long
+opcua_read_event(eventRecord *prec)
+{
+    if (!prec->dpvt) return S_dbLib_badLink;
+    prec->udf = false;
+    return 0;
+}
+
 // opcuaItemRecord
 
 template<typename REC>
@@ -1369,3 +1379,6 @@ SUP (devInt64inOpcua,       int64in,   int64_val, read)
 SUP (devInt64outOpcua,     int64out,   int64_val, write)
 #endif
 SUPI(devItemOpcua,        opcuaItem,        item, action)
+static dset6<eventRecord> devEventOpcua =
+{5, nullptr, opcua_init, nullptr, opcua_get_ioint, opcua_read_event, nullptr};
+extern "C" { epicsExportAddress(dset, devEventOpcua); }

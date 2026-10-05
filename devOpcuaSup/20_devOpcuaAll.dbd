@@ -15,6 +15,7 @@ device(lso,        INST_IO, devLsoOpcua,        "OPCUA")
 device(waveform,   INST_IO, devWfOpcua,         "OPCUA")
 device(aai,        INST_IO, devAaiOpcua,        "OPCUA")
 device(aao,        INST_IO, devAaoOpcua,        "OPCUA")
+device(event,      INST_IO, devEventOpcua,      "OPCUA")
 device(opcuaItem,  INST_IO, devItemOpcua,       "OPCUA")
 
 variable(opcua_ConnectTimeout, double)

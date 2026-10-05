@@ -1188,17 +1188,20 @@ void SessionUaSdk::connectionStatusChanged (
                           << ": triggering initial read for all "
                           << items.size() << " items" << std::endl;
             }
-            auto cargo = std::vector<std::shared_ptr<ReadRequest>>(items.size());
-            unsigned int i = 0;
+            auto cargo = std::vector<std::shared_ptr<ReadRequest>>();
+            cargo.reserve(items.size());
             for (auto it : items) {
+                if (it->linkinfo.isEvent)
+                    continue;
                 it->setState(ConnectionStatus::initialRead);
-                cargo[i] = std::make_shared<ReadRequest>();
-                cargo[i]->item = it;
-                i++;
+                auto request = std::make_shared<ReadRequest>();
+                request->item = it;
+                cargo.push_back(request);
             }
             // status needs to be updated before requests are being issued
             serverConnectionStatus = serverStatus;
-            reader.pushRequest(cargo, menuPriorityHIGH);
+            if (!cargo.empty())
+                reader.pushRequest(cargo, menuPriorityHIGH);
             // Wait for initial read to finish
             while (!reader.empty(menuPriorityHIGH) && !shuttingDown) {
                 epicsThreadSleep(.1);

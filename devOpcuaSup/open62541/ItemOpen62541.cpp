@@ -208,6 +208,12 @@ ItemOpen62541::setIncomingEvent(const ProcessReason reason)
 {
     tsClient = epicsTime::getCurrent();
     setReason(reason);
+    if (linkinfo.isEvent && reason == ProcessReason::incomingData) {
+        tsSource = tsClient;
+        tsServer = tsClient;
+        tsData = tsClient;
+        setLastStatus(UA_STATUSCODE_GOOD);
+    }
     if (!(reason == ProcessReason::incomingData || reason == ProcessReason::readComplete)) {
         tsSource = tsClient;
         tsServer = tsClient;
@@ -230,7 +236,7 @@ ItemOpen62541::setState(const ConnectionStatus state)
     if (auto pd = dataTree.root().lock()) {
         pd->setState(state);
     }
-    if (linkinfo.isItemRecord)
+    if (linkinfo.isItemRecord || linkinfo.isEvent)
         recConnector->setState(state);
 }
 

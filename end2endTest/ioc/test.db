@@ -1,3 +1,36 @@
+record(event, "TestEvent") {
+    field(DTYP, "OPCUA")
+    field(INP, "@EVENTS ns=$(NS);s=Sim.ManualEvent qsize=1024")
+    field(SCAN, "I/O Intr")
+    field(VAL, "OpcuaTestEvent")
+    field(FLNK, "TestEventCount")
+}
+
+record(calc, "TestEventCount") {
+    field(INPA, "TestEventCount NPP")
+    field(CALC, "A+1")
+}
+
+record(event, "TestEventSmallQueue") {
+    field(DTYP, "OPCUA")
+    field(INP, "@EVENTS ns=$(NS);s=Sim.ManualEvent qsize=7")
+    field(SCAN, "I/O Intr")
+    field(VAL, "OpcuaSmallQueueTestEvent")
+    field(FLNK, "TestEventSmallQueueCount")
+}
+
+record(calc, "TestEventSmallQueueCount") {
+    field(INPA, "TestEventSmallQueueCount NPP")
+    field(CALC, "A+1")
+}
+
+record(calc, "TestPostedEventCount") {
+    field(SCAN, "Event")
+    field(EVNT, "OpcuaTestEvent")
+    field(INPA, "TestPostedEventCount NPP")
+    field(CALC, "A+1")
+}
+
 record(ai, "TstRamp") {
     field(DTYP, "OPCUA")
     field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestRamp")

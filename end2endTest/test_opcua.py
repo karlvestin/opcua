@@ -192,6 +192,70 @@ class TestConnection:
         assert server.exception is None
 
 
+class TestEvent:
+    @pytest.mark.parametrize(
+        "event_record,counter,expect_all",
+        [
+            ("TestEvent", "TestEventCount", True),
+            ("TestEventSmallQueue", "TestEventSmallQueueCount", False),
+        ],
+        ids=["qsize1024-full-delivery", "qsize7-overflow"],
+    )
+    def test_event_burst(self, test_inst, event_record, counter, expect_all) -> None:
+        server, ioc = test_inst
+        ioc.wait_for_output(f"OPC UA record {event_record} monitored item")
+        assert caget(counter, use_monitor=False) == 0
+
+        server.trigger_event()
+        assert wait_for_value("TestEventCount", 1)
+        assert wait_for_value(counter, 1)
+
+        burst_size = 512
+        server.trigger_event(count=burst_size)
+        expected = 1 + burst_size
+        assert wait_for_value("TestEventCount", expected, timeout=10.0), (
+            f"Expected {expected} event record processings, "
+            f"received {caget('TestEventCount', use_monitor=False)}"
+        )
+        if not expect_all:
+            delivered_all = wait_for_value(counter, expected, timeout=10.0)
+            received = caget(counter, use_monitor=False)
+            assert not delivered_all and 1 < received < expected, (
+                f"Expected partial burst delivery with qsize=7, "
+                f"received {received - 1} of {burst_size} burst events"
+            )
+        assert ioc.is_running()
+        assert server.exception is None
+
+    def test_event_delivery_and_reconnect(self, test_inst) -> None:
+        server, ioc = test_inst
+        ioc.wait_for_output("OPC UA record TestEvent monitored item")
+        assert caget("TestEventCount", use_monitor=False) == 0
+        assert caget("TestPostedEventCount", use_monitor=False) == 0
+
+        for expected in range(1, 4):
+            server.trigger_event()
+            assert wait_for_value("TestEventCount", expected)
+            assert wait_for_value("TestPostedEventCount", expected)
+            assert caget("TestEvent", as_string=True) == "OpcuaTestEvent"
+            assert caget("TestEvent.UDF") == 0
+
+        server.disconnect_from_clients()
+        sleep(1)
+        assert caget("TestEventCount", use_monitor=False) == 3
+        assert caget("TestPostedEventCount", use_monitor=False) == 3
+
+        server.reconnect_to_clients()
+        sleep(5)
+        assert ioc.is_running()
+        assert caget("TestEventCount", use_monitor=False) == 3
+        assert caget("TestPostedEventCount", use_monitor=False) == 3
+        server.trigger_event()
+        assert wait_for_value("TestEventCount", 4)
+        assert wait_for_value("TestPostedEventCount", 4)
+        assert server.exception is None
+
+
 class TestVariable:
     def test_variable_pvramp(self, test_inst) -> None:
         # Variable on the OPCUA server increments by 1 each second

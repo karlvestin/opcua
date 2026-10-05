@@ -86,6 +86,7 @@ reportPiniAndClear (dbCommon *prec) {
 typedef struct linkInfo {
     bool linkedToItem = true;
     bool isItemRecord = false;
+    bool isEvent = false;
     Item *item;                        /**< pointer to root item (if structure element) */
     std::string session;
     std::string subscription;

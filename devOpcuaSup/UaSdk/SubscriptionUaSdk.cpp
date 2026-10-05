@@ -23,6 +23,10 @@
 
 #include <uaclientsdk.h>
 #include <uasession.h>
+#include <uacontentfilter.h>
+#include <uaeventfilter.h>
+#include <uaqualifiedname.h>
+#include <opcua_identifiers.h>
 #include <opcua_types.h>
 
 #include <errlog.h>
@@ -179,7 +183,17 @@ SubscriptionUaSdk::addMonitoredItems ()
             monitoredItemCreateRequests[i].RequestedParameters.SamplingInterval = it->linkinfo.samplingInterval;
             monitoredItemCreateRequests[i].RequestedParameters.QueueSize = it->linkinfo.queueSize;
             monitoredItemCreateRequests[i].RequestedParameters.DiscardOldest = it->linkinfo.discardOldest;
-            if (it->linkinfo.deadband > 0.0) {
+            if (it->linkinfo.isEvent) {
+                monitoredItemCreateRequests[i].ItemToMonitor.AttributeId = OpcUa_Attributes_EventNotifier;
+                monitoredItemCreateRequests[i].RequestedParameters.SamplingInterval = 0.0;
+                UaSimpleAttributeOperand operand;
+                operand.setTypeId(UaNodeId(OpcUaId_BaseEventType, 0));
+                operand.setBrowsePathElement(0, UaQualifiedName("EventId", 0), 1);
+                operand.setAttributeId(OpcUa_Attributes_Value);
+                UaEventFilter eventFilter;
+                eventFilter.setSelectClauseElement(0, operand, 1);
+                eventFilter.detachFilter(monitoredItemCreateRequests[i].RequestedParameters.Filter);
+            } else if (it->linkinfo.deadband > 0.0) {
 #ifdef _WIN32
                 errlogPrintf("OPC UA subscription %s@%s: deadband not implemented for UA SDK on Windows\n",
                     name.c_str(), psessionuasdk->getName().c_str());
@@ -211,6 +225,12 @@ SubscriptionUaSdk::addMonitoredItems ()
         if (status.isBad()) {
             errlogPrintf("OPC UA subscription %s@%s: createMonitoredItems failed with status %s\n",
                          name.c_str(), psessionuasdk->getName().c_str(), status.toString().toUtf8());
+            for (auto item : items) {
+                if (item->linkinfo.isEvent) {
+                    item->setState(ConnectionStatus::down);
+                    item->setIncomingEvent(ProcessReason::connectionLoss);
+                }
+            }
         } else {
             for (i = 0; i < items.size(); i++) {
                 items[i]->setRevisedSamplingInterval(monitoredItemCreateResults[i].RevisedSamplingInterval);
@@ -222,6 +242,10 @@ SubscriptionUaSdk::addMonitoredItems ()
                           << status.toString().toUtf8() << ")" << std::endl;
             for (i = 0; i < items.size(); i++) {
                 if (OpcUa_IsGood(monitoredItemCreateResults[i].StatusCode)) {
+                    if (items[i]->linkinfo.isEvent) {
+                        items[i]->setLastStatus(monitoredItemCreateResults[i].StatusCode);
+                        items[i]->setState(ConnectionStatus::up);
+                    }
                     if (debug >= 5)
                         std::cout << "** OPC UA record " << items[i]->recConnector->getRecordName()
                                   << " monitored item " << UaNodeId(monitoredItemCreateRequests[i].ItemToMonitor.NodeId).toXmlString().toUtf8()
@@ -235,6 +259,8 @@ SubscriptionUaSdk::addMonitoredItems ()
                         UaNodeId(monitoredItemCreateRequests[i].ItemToMonitor.NodeId).toXmlString().toUtf8(),
                         UaStatus(monitoredItemCreateResults[i].StatusCode).toString().toUtf8());
                     items[i]->setIncomingEvent(ProcessReason::connectionLoss);
+                    if (items[i]->linkinfo.isEvent)
+                        items[i]->setState(ConnectionStatus::down);
                 }
             }
         }
@@ -300,6 +326,18 @@ SubscriptionUaSdk::dataChange (OpcUa_UInt32 clientSubscriptionHandle,
 void
 SubscriptionUaSdk::newEvents (OpcUa_UInt32 clientSubscriptionHandle,
                               UaEventFieldLists& eventFieldList)
-{}
+{
+    for (OpcUa_UInt32 index = 0; index < eventFieldList.length(); index++) {
+        OpcUa_UInt32 handle = eventFieldList[index].ClientHandle;
+        if (handle >= items.size() || !items[handle]->linkinfo.isEvent) {
+            errlogPrintf("OPC UA subscription %s@%s: event notification with invalid client handle %u\n",
+                         name.c_str(), psessionuasdk->getName().c_str(), handle);
+            continue;
+        }
+        ItemUaSdk *item = items[handle];
+        item->setIncomingEvent(ProcessReason::incomingData);
+        item->recConnector->requestRecordProcessing(ProcessReason::incomingData);
+    }
+}
 
 } // namespace DevOpcua

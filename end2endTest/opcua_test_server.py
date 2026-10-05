@@ -122,19 +122,18 @@ class OpcuaTestServer(Server):
 
             await ramp_node.write_value(ua.Variant(float(count), ua.VariantType.Double))
 
+            await self.event_generator.trigger(
+                message=f"Periodic test event: ramp={count}",
+            )
+
             await asyncio.sleep(RAMP_UPDATE_PERIOD_S)
 
     def _thread_main(self) -> None:
         try:
-            self.loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(self.loop)
-            self.loop.run_until_complete(self._run_server())
+            asyncio.run(self._run_server())
         except Exception as exc:  # noqa: BLE001 - propagate server thread failures to __enter__
             self.exception = exc
             self.ready.set()
-        finally:
-            if self.loop is not None:
-                self.loop.close()
 
     def read_server_value(self, nodeid: str) -> Any:
         async def _read():
@@ -142,6 +141,17 @@ class OpcuaTestServer(Server):
 
         fut = asyncio.run_coroutine_threadsafe(_read(), self.loop)
         return fut.result(timeout=10)
+
+    def trigger_event(self, count: int = 1) -> None:
+        async def _trigger():
+            for _ in range(count):
+                await self.manual_event_generator.trigger(message="Manual test event")
+
+        fut = asyncio.run_coroutine_threadsafe(
+            _trigger(),
+            self.loop,
+        )
+        fut.result(timeout=10)
 
     def write_server_value(self, nodeid: str, value: Any) -> None:
         async def _write():
@@ -156,6 +166,7 @@ class OpcuaTestServer(Server):
         return fut.result(timeout=10)
 
     async def _run_server(self) -> None:
+        self.loop = asyncio.get_running_loop()
         logging.basicConfig(level=logging.INFO)
         self.stop_requested = asyncio.Event()
         await self.init()
@@ -329,6 +340,25 @@ class OpcuaTestServer(Server):
                         ServerTimestamp=self.fixed_time,
                     )
                 )
+
+        event_node = await sim.add_object(
+            ua.NodeId("Sim.TestEvent", self.idx),
+            "TestEvent",
+        )
+        self.event_generator = await self.get_event_generator(
+            ua.ObjectIds.BaseEventType,
+            emitting_node=event_node.nodeid,
+        )
+        self.event_generator.event.Severity = 100
+
+        manual_event_node = await sim.add_object(
+            ua.NodeId("Sim.ManualEvent", self.idx),
+            "ManualEvent",
+        )
+        self.manual_event_generator = await self.get_event_generator(
+            ua.ObjectIds.BaseEventType,
+            emitting_node=manual_event_node.nodeid,
+        )
 
         async with self:
             ramp_task = asyncio.create_task(self._ramp_loop())

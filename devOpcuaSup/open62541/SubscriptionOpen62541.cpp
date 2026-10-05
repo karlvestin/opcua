@@ -149,6 +149,7 @@ SubscriptionOpen62541::addMonitoredItems ()
     UA_MonitoredItemCreateRequest monitoredItemCreateRequest;
     UA_MonitoredItemCreateResult monitoredItemCreateResult;
     UA_DataChangeFilter dataChangeFilter;
+    UA_StatusCode lastStatus = UA_STATUSCODE_GOOD;
 
     if (items.size()) {
         monitoredItemCreateResult.statusCode = UA_STATUSCODE_GOOD; // suppress compiler warning
@@ -162,7 +163,7 @@ SubscriptionOpen62541::addMonitoredItems ()
             monitoredItemCreateRequest.requestedParameters.samplingInterval = it->linkinfo.samplingInterval;
             monitoredItemCreateRequest.requestedParameters.queueSize = it->linkinfo.queueSize;
             monitoredItemCreateRequest.requestedParameters.discardOldest = it->linkinfo.discardOldest;
-            if (it->linkinfo.deadband > 0.0) {
+            if (!it->linkinfo.isEvent && it->linkinfo.deadband > 0.0) {
                 UA_DataChangeFilter_init(&dataChangeFilter);
                 dataChangeFilter.deadbandType = UA_DEADBANDTYPE_ABSOLUTE;
                 dataChangeFilter.deadbandValue = it->linkinfo.deadband;
@@ -172,14 +173,47 @@ SubscriptionOpen62541::addMonitoredItems ()
                 filter->content.decoded.type = &UA_TYPES[UA_TYPES_DATACHANGEFILTER];
                 filter->encoding = UA_EXTENSIONOBJECT_DECODED;
             }
-            monitoredItemCreateResult = UA_Client_MonitoredItems_createDataChange(
-                session.client, subscriptionSettings.subscriptionId, UA_TIMESTAMPSTORETURN_BOTH,
-                monitoredItemCreateRequest, it, [] (UA_Client *client, UA_UInt32 subId, void *subContext,
-                         UA_UInt32 monId, void *monContext, UA_DataValue *value) {
-                            static_cast<SubscriptionOpen62541*>(subContext)->
-                                dataChange(monId, *static_cast<ItemOpen62541*>(monContext), value);
-                         }, nullptr /* deleteCallback */);
+            if (it->linkinfo.isEvent) {
+                monitoredItemCreateRequest.itemToMonitor.attributeId = UA_ATTRIBUTEID_EVENTNOTIFIER;
+                monitoredItemCreateRequest.requestedParameters.samplingInterval = 0.0;
+                UA_QualifiedName eventId = UA_QUALIFIEDNAME(0, const_cast<char*>("EventId"));
+                UA_SimpleAttributeOperand operand;
+                UA_SimpleAttributeOperand_init(&operand);
+                operand.typeDefinitionId = UA_NODEID_NUMERIC(0, UA_NS0ID_BASEEVENTTYPE);
+                operand.browsePathSize = 1;
+                operand.browsePath = &eventId;
+                operand.attributeId = UA_ATTRIBUTEID_VALUE;
+                UA_EventFilter eventFilter;
+                UA_EventFilter_init(&eventFilter);
+                eventFilter.selectClausesSize = 1;
+                eventFilter.selectClauses = &operand;
+                auto filter = &monitoredItemCreateRequest.requestedParameters.filter;
+                filter->encoding = UA_EXTENSIONOBJECT_DECODED_NODELETE;
+                filter->content.decoded.type = &UA_TYPES[UA_TYPES_EVENTFILTER];
+                filter->content.decoded.data = &eventFilter;
+                monitoredItemCreateResult = UA_Client_MonitoredItems_createEvent(
+                    session.client, subscriptionSettings.subscriptionId, UA_TIMESTAMPSTORETURN_NEITHER,
+                    monitoredItemCreateRequest, it,
+                    [] (UA_Client *, UA_UInt32, void *, UA_UInt32, void *context,
+                        size_t, UA_Variant *) {
+                        auto item = static_cast<ItemOpen62541*>(context);
+                        item->setIncomingEvent(ProcessReason::incomingData);
+                        item->recConnector->requestRecordProcessing(ProcessReason::incomingData);
+                    }, nullptr);
+            } else {
+                monitoredItemCreateResult = UA_Client_MonitoredItems_createDataChange(
+                    session.client, subscriptionSettings.subscriptionId, UA_TIMESTAMPSTORETURN_BOTH,
+                    monitoredItemCreateRequest, it, [] (UA_Client *client, UA_UInt32 subId, void *subContext,
+                             UA_UInt32 monId, void *monContext, UA_DataValue *value) {
+                                static_cast<SubscriptionOpen62541*>(subContext)->
+                                    dataChange(monId, *static_cast<ItemOpen62541*>(monContext), value);
+                             }, nullptr /* deleteCallback */);
+            }
             if (monitoredItemCreateResult.statusCode == UA_STATUSCODE_GOOD) {
+                if (it->linkinfo.isEvent) {
+                    it->setLastStatus(UA_STATUSCODE_GOOD);
+                    it->setState(ConnectionStatus::up);
+                }
                 it->setRevisedSamplingInterval(monitoredItemCreateResult.revisedSamplingInterval);
                 it->setRevisedQueueSize(monitoredItemCreateResult.revisedQueueSize);
                 if (debug >= 5) {
@@ -197,12 +231,14 @@ SubscriptionOpen62541::addMonitoredItems ()
                           << std::endl;
                 it->setIncomingEvent(ProcessReason::connectionLoss);
             }
+            lastStatus = monitoredItemCreateResult.statusCode;
+            UA_MonitoredItemCreateResult_clear(&monitoredItemCreateResult);
             i++;
         }
         if (debug)
             std::cout << "Subscription " << name << "@" << session.getName()
                       << ": created " << items.size() << " monitored items ("
-                      << UA_StatusCode_name(monitoredItemCreateResult.statusCode) << ")" << std::endl;
+                      << UA_StatusCode_name(lastStatus) << ")" << std::endl;
     }
 }
 

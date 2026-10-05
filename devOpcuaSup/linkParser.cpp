@@ -89,6 +89,7 @@ parseLink (dbCommon *prec, const DBEntry &ent)
 
     pinfo->isOutput = ent.isOutput();
     pinfo->isItemRecord = ent.isItemRecord();
+    pinfo->isEvent = !strcmp(prec->rdes->name, "event");
     pinfo->clientQueueSize = 0;
 
     if (debug > 4)
@@ -373,6 +374,17 @@ parseLink (dbCommon *prec, const DBEntry &ent)
     }
 
     // consistency checks
+    if (pinfo->isEvent) {
+        if (!pinfo->linkedToItem || pinfo->subscription.empty() || !pinfo->monitor)
+            throw std::runtime_error("event records require a direct node link to a monitored subscription");
+        if (prec->scan != menuScanI_O_Intr)
+            throw std::runtime_error("event records require SCAN=I/O Intr");
+        if (!pinfo->elementPath.empty() || pinfo->deadband != 0.0 ||
+                pinfo->timestamp == LinkOptionTimestamp::data)
+            throw std::runtime_error("event records do not support elements, deadband or data timestamps");
+        pinfo->bini = LinkOptionBini::ignore;
+        pinfo->timestamp = LinkOptionTimestamp::source;
+    }
     if (pinfo->monitor && pinfo->linkedToItem && !pinfo->subscription.length())
         throw std::runtime_error(SB() << "monitor=y requires link to a subscription");
     if (pinfo->monitor && !pinfo->linkedToItem && !pinfo->item->linkinfo.monitor)
