@@ -192,6 +192,19 @@ SubscriptionUaSdk::addMonitoredItems ()
                 operand.setAttributeId(OpcUa_Attributes_Value);
                 UaEventFilter eventFilter;
                 eventFilter.setSelectClauseElement(0, operand, 1);
+                UaNodeId eventTypeId = it->linkinfo.eventTypeIdentifierIsNumeric
+                    ? UaNodeId(it->linkinfo.eventTypeIdentifierNumber,
+                               it->linkinfo.eventTypeNamespaceIndex)
+                    : UaNodeId(it->linkinfo.eventTypeIdentifierString.c_str(),
+                               it->linkinfo.eventTypeNamespaceIndex);
+                UaLiteralOperand* typeOperand = new UaLiteralOperand();
+                typeOperand->setLiteralValue(UaVariant(eventTypeId));
+                UaContentFilterElement* typeFilterElement = new UaContentFilterElement();
+                typeFilterElement->setFilterOperator(OpcUa_FilterOperator_OfType);
+                typeFilterElement->setFilterOperand(0, typeOperand, 1);
+                UaContentFilter* whereClause = new UaContentFilter();
+                whereClause->setContentFilterElement(0, typeFilterElement, 1);
+                eventFilter.setWhereClause(whereClause);
                 eventFilter.detachFilter(monitoredItemCreateRequests[i].RequestedParameters.Filter);
             } else if (it->linkinfo.deadband > 0.0) {
 #ifdef _WIN32

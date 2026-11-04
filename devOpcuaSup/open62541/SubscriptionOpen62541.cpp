@@ -187,6 +187,28 @@ SubscriptionOpen62541::addMonitoredItems ()
                 UA_EventFilter_init(&eventFilter);
                 eventFilter.selectClausesSize = 1;
                 eventFilter.selectClauses = &operand;
+
+                UA_NodeId eventTypeId = it->linkinfo.eventTypeIdentifierIsNumeric
+                    ? UA_NODEID_NUMERIC(it->linkinfo.eventTypeNamespaceIndex,
+                                        it->linkinfo.eventTypeIdentifierNumber)
+                    : UA_NODEID_STRING(it->linkinfo.eventTypeNamespaceIndex,
+                                       const_cast<char *>(it->linkinfo.eventTypeIdentifierString.c_str()));
+                UA_LiteralOperand typeOperand;
+                UA_LiteralOperand_init(&typeOperand);
+                UA_Variant_setScalar(&typeOperand.value, &eventTypeId, &UA_TYPES[UA_TYPES_NODEID]);
+                UA_ExtensionObject typeOperandExtension;
+                UA_ExtensionObject_init(&typeOperandExtension);
+                typeOperandExtension.encoding = UA_EXTENSIONOBJECT_DECODED_NODELETE;
+                typeOperandExtension.content.decoded.type = &UA_TYPES[UA_TYPES_LITERALOPERAND];
+                typeOperandExtension.content.decoded.data = &typeOperand;
+                UA_ContentFilterElement typeFilterElement;
+                UA_ContentFilterElement_init(&typeFilterElement);
+                typeFilterElement.filterOperator = UA_FILTEROPERATOR_OFTYPE;
+                typeFilterElement.filterOperandsSize = 1;
+                typeFilterElement.filterOperands = &typeOperandExtension;
+                eventFilter.whereClause.elementsSize = 1;
+                eventFilter.whereClause.elements = &typeFilterElement;
+
                 auto filter = &monitoredItemCreateRequest.requestedParameters.filter;
                 filter->encoding = UA_EXTENSIONOBJECT_DECODED_NODELETE;
                 filter->content.decoded.type = &UA_TYPES[UA_TYPES_EVENTFILTER];

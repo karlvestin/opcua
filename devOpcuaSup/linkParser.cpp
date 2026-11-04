@@ -76,6 +76,35 @@ splitString(const std::string &str, const char delim)
     return tokens;
 }
 
+static void
+parseEventTypeId(const std::string &value, linkInfo &info)
+{
+    bool namespaceSeen = false;
+    bool identifierSeen = false;
+
+    for (const std::string &part : splitString(value, ';')) {
+        if (part.compare(0, 3, "ns=") == 0 && !namespaceSeen && !identifierSeen) {
+            if (epicsParseUInt16(part.c_str() + 3, &info.eventTypeNamespaceIndex, 0, nullptr))
+                throw std::runtime_error(SB() << "error converting event type namespace in '" << value << "'");
+            namespaceSeen = true;
+        } else if (part.compare(0, 2, "i=") == 0 && !identifierSeen) {
+            if (epicsParseUInt32(part.c_str() + 2, &info.eventTypeIdentifierNumber, 0, nullptr))
+                throw std::runtime_error(SB() << "error converting event type identifier in '" << value << "'");
+            info.eventTypeIdentifierIsNumeric = true;
+            identifierSeen = true;
+        } else if (part.compare(0, 2, "s=") == 0 && !identifierSeen && part.size() > 2) {
+            info.eventTypeIdentifierString = part.substr(2);
+            info.eventTypeIdentifierIsNumeric = false;
+            identifierSeen = true;
+        } else {
+            throw std::runtime_error(SB() << "invalid eventType NodeId '" << value << "'");
+        }
+    }
+
+    if (!identifierSeen)
+        throw std::runtime_error(SB() << "eventType requires an i= or s= identifier: '" << value << "'");
+}
+
 std::unique_ptr<linkInfo>
 parseLink (dbCommon *prec, const DBEntry &ent)
 {
@@ -298,6 +327,11 @@ parseLink (dbCommon *prec, const DBEntry &ent)
             } else {
                 throw std::runtime_error(SB() << "no value for option '" << optname << "'");
             }
+        } else if (pinfo->isEvent && optname == "eventType") {
+            if (pinfo->eventTypeSpecified)
+                throw std::runtime_error("eventType specified more than once");
+            parseEventTypeId(optval, *pinfo);
+            pinfo->eventTypeSpecified = true;
 
         // Item/node or Record/data element related options
         } else if (optname == "timestamp") {

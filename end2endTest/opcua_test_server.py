@@ -153,6 +153,28 @@ class OpcuaTestServer(Server):
         )
         fut.result(timeout=10)
 
+    def trigger_typed_event(self, count: int = 1) -> None:
+        async def _trigger():
+            for _ in range(count):
+                await self.typed_event_generator.trigger(message="Typed test event")
+
+        fut = asyncio.run_coroutine_threadsafe(
+            _trigger(),
+            self.loop,
+        )
+        fut.result(timeout=10)
+
+    def trigger_other_typed_event(self, count: int = 1) -> None:
+        async def _trigger():
+            for _ in range(count):
+                await self.other_typed_event_generator.trigger(message="Other typed test event")
+
+        fut = asyncio.run_coroutine_threadsafe(
+            _trigger(),
+            self.loop,
+        )
+        fut.result(timeout=10)
+
     def write_server_value(self, nodeid: str, value: Any) -> None:
         async def _write():
             node = self.get_node(nodeid)
@@ -357,6 +379,22 @@ class OpcuaTestServer(Server):
         )
         self.manual_event_generator = await self.get_event_generator(
             ua.ObjectIds.BaseEventType,
+            emitting_node=manual_event_node.nodeid,
+        )
+        test_event_type = await self.create_custom_event_type(
+            ua.NodeId("TestEventType", self.idx),
+            ua.QualifiedName("TestEventType", self.idx),
+        )
+        self.typed_event_generator = await self.get_event_generator(
+            test_event_type,
+            emitting_node=manual_event_node.nodeid,
+        )
+        other_event_type = await self.create_custom_event_type(
+            ua.NodeId("OtherTestEventType", self.idx),
+            ua.QualifiedName("OtherTestEventType", self.idx),
+        )
+        self.other_typed_event_generator = await self.get_event_generator(
+            other_event_type,
             emitting_node=manual_event_node.nodeid,
         )
 

@@ -19,6 +19,32 @@ record(event, "TestEventSmallQueue") {
     field(FLNK, "TestEventSmallQueueCount")
 }
 
+record(event, "TestEventTypeFilter") {
+    field(DTYP, "OPCUA")
+    field(INP, "@EVENTS ns=$(NS);s=Sim.ManualEvent qsize=1024 eventType=ns=$(NS)\\;s=TestEventType")
+    field(SCAN, "I/O Intr")
+    field(VAL, "OpcuaTypedEvent")
+    field(FLNK, "TestEventTypeFilterCount")
+}
+
+record(calc, "TestEventTypeFilterCount") {
+    field(INPA, "TestEventTypeFilterCount NPP")
+    field(CALC, "A+1")
+}
+
+record(event, "TestOtherEventTypeFilter") {
+    field(DTYP, "OPCUA")
+    field(INP, "@EVENTS ns=$(NS);s=Sim.ManualEvent qsize=1024 eventType=ns=$(NS)\\;s=OtherTestEventType")
+    field(SCAN, "I/O Intr")
+    field(VAL, "OpcuaOtherTypedEvent")
+    field(FLNK, "TestOtherEventTypeFilterCount")
+}
+
+record(calc, "TestOtherEventTypeFilterCount") {
+    field(INPA, "TestOtherEventTypeFilterCount NPP")
+    field(CALC, "A+1")
+}
+
 record(calc, "TestEventSmallQueueCount") {
     field(INPA, "TestEventSmallQueueCount NPP")
     field(CALC, "A+1")

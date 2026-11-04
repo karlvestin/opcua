@@ -203,6 +203,37 @@ class TestConnection:
 
 
 class TestEvent:
+    def test_typed_events(self, test_inst) -> None:
+        server, ioc = test_inst
+        ioc.wait_for_output("OPC UA record TestEventTypeFilter monitored item")
+        assert caget("TestEventTypeFilterCount", use_monitor=False) == 0
+
+        server.trigger_event()
+        assert wait_for_value("TestEventCount", 1)
+        assert not wait_for_value("TestEventTypeFilterCount", 1, timeout=0.2)
+
+        server.trigger_typed_event()
+        assert wait_for_value("TestEventTypeFilterCount", 1)
+        assert server.exception is None
+
+    def test_event_type_filter(self, test_inst) -> None:
+        server, ioc = test_inst
+        ioc.wait_for_output("OPC UA record TestEventTypeFilter monitored item")
+        ioc.wait_for_output("OPC UA record TestOtherEventTypeFilter monitored item")
+        assert caget("TestEventTypeFilterCount", use_monitor=False) == 0
+        assert caget("TestOtherEventTypeFilterCount", use_monitor=False) == 0
+
+        expected_first_type = 8
+        expected_other_type = 3
+        server.trigger_typed_event(count=expected_first_type)
+        server.trigger_other_typed_event(count=expected_other_type)
+
+        assert wait_for_value("TestEventTypeFilterCount", expected_first_type)
+        assert wait_for_value("TestOtherEventTypeFilterCount", expected_other_type)
+        assert caget("TestEventTypeFilterCount", use_monitor=False) == expected_first_type
+        assert caget("TestOtherEventTypeFilterCount", use_monitor=False) == expected_other_type
+        assert server.exception is None
+
     @pytest.mark.parametrize(
         "event_record,counter,expect_all",
         [

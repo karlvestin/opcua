@@ -87,6 +87,11 @@ typedef struct linkInfo {
     bool linkedToItem = true;
     bool isItemRecord = false;
     bool isEvent = false;
+    bool eventTypeSpecified = false;
+    epicsUInt16 eventTypeNamespaceIndex = 0;
+    bool eventTypeIdentifierIsNumeric = true;
+    epicsUInt32 eventTypeIdentifierNumber = 2041;
+    std::string eventTypeIdentifierString;
     Item *item;                        /**< pointer to root item (if structure element) */
     std::string session;
     std::string subscription;
