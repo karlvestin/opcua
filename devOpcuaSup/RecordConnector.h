@@ -31,6 +31,9 @@
 #include "DataElement.h"
 #include "Item.h"
 #include "opcuaItemRecord.h"
+#ifdef OPCUA_WITH_PVXS
+#include "EventPublisher.h"
+#endif
 
 namespace DevOpcua {
 
@@ -98,6 +101,8 @@ public:
     void clearDataElement() { pdataelement = nullptr; }
 
     void requestRecordProcessing(const ProcessReason reason);
+    void configureEventPublisher();
+    bool publishEventFields(const std::vector<EventFieldValue> &values);
     void requestOpcuaRead() { pitem->requestRead(); }
     void requestOpcuaWrite() { pitem->requestWrite(); }
 
@@ -149,6 +154,9 @@ public:
 
 private:
     dbCommon *prec;
+#ifdef OPCUA_WITH_PVXS
+    std::unique_ptr<EventPublisher> eventPublisher;
+#endif
     epicsCallback incomingDataCallback;
     epicsCallback readCompleteCallback;
     epicsCallback writeCompleteCallback;

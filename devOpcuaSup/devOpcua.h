@@ -24,6 +24,8 @@
 #include <dbScan.h>
 #include <dbStaticLib.h>
 #include <dbAccess.h>
+#include <cstdint>
+#include <vector>
 
 namespace DevOpcua {
 
@@ -49,6 +51,23 @@ linkOptionBiniString (const LinkOptionBini choice)
  * @brief Enum for the choices of the timestamp link option.
  */
 enum LinkOptionTimestamp { server, source, data };
+
+enum class EventFieldType { boolean, int32, int64, doublePrecision, string };
+
+struct EventFieldInfo {
+    std::string name;
+    epicsUInt16 namespaceIndex = 0;
+    std::string browseName;
+    EventFieldType type = EventFieldType::doublePrecision;
+};
+
+struct EventFieldValue {
+    bool booleanValue = false;
+    std::int32_t int32Value = 0;
+    std::int64_t int64Value = 0;
+    double doubleValue = 0.0;
+    std::string stringValue;
+};
 
 inline const char *
 linkOptionTimestampString (const LinkOptionTimestamp choice)
@@ -92,6 +111,7 @@ typedef struct linkInfo {
     bool eventTypeIdentifierIsNumeric = true;
     epicsUInt32 eventTypeIdentifierNumber = 2041;
     std::string eventTypeIdentifierString;
+    std::vector<EventFieldInfo> eventFields;
     Item *item;                        /**< pointer to root item (if structure element) */
     std::string session;
     std::string subscription;

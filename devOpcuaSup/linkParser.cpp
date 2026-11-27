@@ -105,6 +105,62 @@ parseEventTypeId(const std::string &value, linkInfo &info)
         throw std::runtime_error(SB() << "eventType requires an i= or s= identifier: '" << value << "'");
 }
 
+static void
+parseEventFields(const DBEntry &ent, linkInfo &info)
+{
+    static const std::string prefix("opcua:eventField:");
+    DBEntry infoEntry(ent);
+    DBENTRY *entry = infoEntry.pentry();
+
+    for (long status = dbFirstInfo(entry); !status; status = dbNextInfo(entry)) {
+        const char *infoName = dbGetInfoName(entry);
+        if (!infoName || std::string(infoName).compare(0, prefix.size(), prefix))
+            continue;
+
+        EventFieldInfo field;
+        field.name = std::string(infoName + prefix.size());
+        if (field.name.empty())
+            throw std::runtime_error("event field info tag must include a PVA member name");
+
+        const char *rawValue = dbGetInfoString(entry);
+        if (!rawValue)
+            throw std::runtime_error(SB() << "event field '" << field.name << "' has no value");
+        std::list<std::string> tokens = splitString(rawValue, ';');
+        if (tokens.size() != 3 || tokens.front().compare(0, 3, "ns=") != 0)
+            throw std::runtime_error(SB() << "event field '" << field.name
+                                     << "' must be 'ns=<index>;<BrowseName>;<record-type>'");
+
+        auto token = tokens.begin();
+        if (epicsParseUInt16(token->c_str() + 3, &field.namespaceIndex, 0, nullptr))
+            throw std::runtime_error(SB() << "invalid event field namespace in '" << rawValue << "'");
+        ++token;
+        field.browseName = *token++;
+        if (field.browseName.empty())
+            throw std::runtime_error(SB() << "event field '" << field.name << "' has an empty BrowseName");
+
+        if (*token == "ai")
+            field.type = EventFieldType::doublePrecision;
+        else if (*token == "bi")
+            field.type = EventFieldType::boolean;
+        else if (*token == "longin")
+            field.type = EventFieldType::int32;
+#ifdef DBR_INT64
+        else if (*token == "int64in")
+            field.type = EventFieldType::int64;
+#endif
+        else if (*token == "stringin")
+            field.type = EventFieldType::string;
+        else
+            throw std::runtime_error(SB() << "unsupported event field target type '" << *token << "'");
+
+        for (const EventFieldInfo &previous : info.eventFields) {
+            if (previous.name == field.name)
+                throw std::runtime_error(SB() << "duplicate PVA event field name '" << field.name << "'");
+        }
+        info.eventFields.push_back(std::move(field));
+    }
+}
+
 std::unique_ptr<linkInfo>
 parseLink (dbCommon *prec, const DBEntry &ent)
 {
@@ -119,6 +175,8 @@ parseLink (dbCommon *prec, const DBEntry &ent)
     pinfo->isOutput = ent.isOutput();
     pinfo->isItemRecord = ent.isItemRecord();
     pinfo->isEvent = !strcmp(prec->rdes->name, "event");
+    if (pinfo->isEvent)
+        parseEventFields(ent, *pinfo);
     pinfo->clientQueueSize = 0;
 
     if (debug > 4)

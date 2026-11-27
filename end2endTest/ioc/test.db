@@ -4,6 +4,8 @@ record(event, "TestEvent") {
     field(SCAN, "I/O Intr")
     field(VAL, "OpcuaTestEvent")
     field(FLNK, "TestEventCount")
+    info("opcua:eventField:Severity", "ns=0;Severity;ai")
+    info("opcua:eventField:Message", "ns=0;Message;stringin")
 }
 
 record(calc, "TestEventCount") {

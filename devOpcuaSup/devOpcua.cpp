@@ -103,6 +103,7 @@ opcua_add_record (dbCommon *prec)
         }
         if (!pcon->plinkinfo->isEvent)
             DataElement::addElementToTree(pcon->pitem, pcon.get(), pcon->plinkinfo->elementPath);
+        pcon->configureEventPublisher();
         prec->dpvt = pcon.release();
         return 0;
     } catch(std::exception& e) {

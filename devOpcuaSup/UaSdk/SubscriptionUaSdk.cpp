@@ -16,6 +16,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #include <winsock2.h>
@@ -23,6 +24,7 @@
 
 #include <uaclientsdk.h>
 #include <uasession.h>
+#include <uavariant.h>
 #include <uacontentfilter.h>
 #include <uaeventfilter.h>
 #include <uaqualifiedname.h>
@@ -43,6 +45,79 @@
 namespace DevOpcua {
 
 using namespace UaClientSdk;
+
+namespace {
+
+bool
+convertEventField(const EventFieldInfo &field, const OpcUa_Variant &rawValue, EventFieldValue &result)
+{
+    UaVariant value(rawValue);
+    if (value.isEmpty() || value.isArray() || value.isMatrix())
+        return false;
+
+    switch (field.type) {
+    case EventFieldType::boolean: {
+        OpcUa_Boolean converted = OpcUa_False;
+        if (OpcUa_IsBad(value.toBool(converted)))
+            return false;
+        result.booleanValue = converted != OpcUa_False;
+        return true;
+    }
+    case EventFieldType::int32:
+        return OpcUa_IsGood(value.toInt32(result.int32Value));
+    case EventFieldType::int64:
+        return OpcUa_IsGood(value.toInt64(result.int64Value));
+    case EventFieldType::doublePrecision:
+        return OpcUa_IsGood(value.toDouble(result.doubleValue));
+    case EventFieldType::string: {
+        const OpcUa_Variant *variant = value;
+        const OpcUa_String *text = nullptr;
+        if (value.type() == OpcUaType_String)
+            text = &variant->Value.String;
+        else if (value.type() == OpcUaType_LocalizedText)
+            text = &variant->Value.LocalizedText.Text;
+        if (!text)
+            return false;
+        if (text->Length > 0)
+            result.stringValue.assign(reinterpret_cast<const char *>(text->Data), text->Length);
+        else
+            result.stringValue.clear();
+        return true;
+    }
+    }
+    return false;
+}
+
+void
+publishEventFields(ItemUaSdk &item, const OpcUa_EventFieldList &event)
+{
+    const auto &fields = item.linkinfo.eventFields;
+    if (fields.empty())
+        return;
+    if (event.NoOfEventFields != static_cast<OpcUa_Int32>(fields.size() + 1) || !event.EventFields) {
+        errlogPrintf("%s: event notification field count does not match configured payload\n",
+                     item.recConnector->getRecordName());
+        return;
+    }
+
+    std::vector<EventFieldValue> converted(fields.size());
+    for (size_t i = 0; i < fields.size(); i++) {
+        if (!convertEventField(fields[i], event.EventFields[i + 1], converted[i])) {
+            errlogPrintf("%s: cannot convert OPC UA event field '%s' to configured PVA type\n",
+                         item.recConnector->getRecordName(), fields[i].name.c_str());
+            return;
+        }
+    }
+
+    try {
+        item.recConnector->publishEventFields(converted);
+    } catch (const std::exception &e) {
+        errlogPrintf("%s: failed to publish OPC UA event payload: %s\n",
+                     item.recConnector->getRecordName(), e.what());
+    }
+}
+
+} // namespace
 
 Registry<SubscriptionUaSdk> SubscriptionUaSdk::subscriptions;
 
@@ -186,12 +261,22 @@ SubscriptionUaSdk::addMonitoredItems ()
             if (it->linkinfo.isEvent) {
                 monitoredItemCreateRequests[i].ItemToMonitor.AttributeId = OpcUa_Attributes_EventNotifier;
                 monitoredItemCreateRequests[i].RequestedParameters.SamplingInterval = 0.0;
+                OpcUa_UInt32 selectedCount = static_cast<OpcUa_UInt32>(it->linkinfo.eventFields.size() + 1);
                 UaSimpleAttributeOperand operand;
                 operand.setTypeId(UaNodeId(OpcUaId_BaseEventType, 0));
-                operand.setBrowsePathElement(0, UaQualifiedName("EventId", 0), 1);
+                operand.setBrowsePathElement(0, UaQualifiedName("EventId", 0), selectedCount);
                 operand.setAttributeId(OpcUa_Attributes_Value);
                 UaEventFilter eventFilter;
-                eventFilter.setSelectClauseElement(0, operand, 1);
+                eventFilter.setSelectClauseElement(0, operand, selectedCount);
+                for (OpcUa_UInt32 fieldIndex = 0; fieldIndex < it->linkinfo.eventFields.size(); fieldIndex++) {
+                    const EventFieldInfo &field = it->linkinfo.eventFields[fieldIndex];
+                    UaSimpleAttributeOperand fieldOperand;
+                    fieldOperand.setTypeId(UaNodeId(OpcUaId_BaseEventType, 0));
+                    fieldOperand.setBrowsePathElement(0,
+                        UaQualifiedName(field.browseName.c_str(), field.namespaceIndex), 1);
+                    fieldOperand.setAttributeId(OpcUa_Attributes_Value);
+                    eventFilter.setSelectClauseElement(fieldIndex + 1, fieldOperand, selectedCount);
+                }
                 UaNodeId eventTypeId = it->linkinfo.eventTypeIdentifierIsNumeric
                     ? UaNodeId(it->linkinfo.eventTypeIdentifierNumber,
                                it->linkinfo.eventTypeNamespaceIndex)
@@ -348,6 +433,7 @@ SubscriptionUaSdk::newEvents (OpcUa_UInt32 clientSubscriptionHandle,
             continue;
         }
         ItemUaSdk *item = items[handle];
+        publishEventFields(*item, eventFieldList[index]);
         item->setIncomingEvent(ProcessReason::incomingData);
         item->recConnector->requestRecordProcessing(ProcessReason::incomingData);
     }

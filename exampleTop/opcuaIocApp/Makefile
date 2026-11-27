@@ -21,6 +21,14 @@ opcuaIoc_DBD += opcua.dbd
 # Add all the support libraries needed by this IOC
 opcuaIoc_LIBS += opcua
 
+ifdef PVXS
+PVXS_LIB_DIR ?= $(firstword $(wildcard $(PVXS)/lib/$(T_A)) $(wildcard $(PVXS)/lib) $(wildcard $(PVXS)/../lib))
+pvxs_DIR = $(PVXS_LIB_DIR)
+pvxsIoc_DIR = $(PVXS_LIB_DIR)
+USR_LDFLAGS_Linux += -Wl,-rpath,$(PVXS_LIB_DIR)
+opcuaIoc_LIBS += pvxsIoc pvxs
+endif
+
 # opcuaIoc_registerRecordDeviceDriver.cpp derives from opcuaIoc.dbd
 opcuaIoc_SRCS += opcuaIoc_registerRecordDeviceDriver.cpp
 opcuaIoc_SRCS += opcuaIocMain.cpp

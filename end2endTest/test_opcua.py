@@ -13,6 +13,7 @@ import epics
 import pytest
 from opcua_test_server import OpcuaTestServer
 from epics import caput, PV
+from p4p.client.thread import Context
 from run_iocsh import IOC
 
 
@@ -280,6 +281,37 @@ class TestEvent:
             assert wait_for_value("TestPostedEventCount", expected)
             assert caget("TestEvent", as_string=True) == "OpcuaTestEvent"
             assert caget("TestEvent.UDF") == 0
+
+    def test_event_payload(self, test_inst) -> None:
+        server, ioc = test_inst
+        ioc.wait_for_output("OPC UA record TestEvent monitored item")
+
+        ctxt = Context("pva")
+        try:
+            updates = []
+            subscription = ctxt.monitor("TestEvent:PVA", updates.append)
+
+            def payloads_received():
+                # Skip the initial empty update and error notifications
+                return [
+                    v for v in (getattr(u, "value", None) for u in updates)
+                    if v is not None and v.get("Severity") is not None
+                ]
+
+            try:
+                server.trigger_payload_event(severity=500, message="Payload test event")
+                deadline = monotonic() + 10.0
+                while monotonic() < deadline and not payloads_received():
+                    sleep(0.05)
+            finally:
+                subscription.close()
+            payloads = payloads_received()
+            assert payloads, "no event payload received on TestEvent:PVA"
+            assert payloads[-1]["Severity"] == 500
+            assert payloads[-1]["Message"] == "Payload test event"
+        finally:
+            ctxt.close()
+        assert server.exception is None
 
 class TestVariable:
     def test_variable_pvramp(self, test_inst) -> None:

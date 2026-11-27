@@ -153,6 +153,17 @@ class OpcuaTestServer(Server):
         )
         fut.result(timeout=10)
 
+    def trigger_payload_event(self, severity: int, message: str) -> None:
+        async def _trigger():
+            self.manual_event_generator.event.Severity = severity
+            await self.manual_event_generator.trigger(message=message)
+
+        fut = asyncio.run_coroutine_threadsafe(
+            _trigger(),
+            self.loop,
+        )
+        fut.result(timeout=10)
+
     def trigger_typed_event(self, count: int = 1) -> None:
         async def _trigger():
             for _ in range(count):

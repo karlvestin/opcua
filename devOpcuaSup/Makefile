@@ -60,6 +60,21 @@ opcua_SRCS += RecordConnector.cpp
 opcua_SRCS += linkParser.cpp
 opcua_SRCS += opcuaItemRecord.cpp
 
+ifdef PVXS
+PVXS_LIB_DIR ?= $(firstword $(wildcard $(PVXS)/lib/$(T_A)) $(wildcard $(PVXS)/lib) $(wildcard $(PVXS)/../lib))
+pvxs_DIR = $(PVXS_LIB_DIR)
+pvxsIoc_DIR = $(PVXS_LIB_DIR)
+USR_LDFLAGS_Linux += -Wl,-rpath,$(PVXS_LIB_DIR)
+USR_CXXFLAGS += -DOPCUA_WITH_PVXS
+USR_INCLUDES += -I$(PVXS)/include
+USR_DBDFLAGS += -I $(PVXS)/dbd
+opcua_SRCS += EventPublisher.cpp
+# Shared-only: the Conda PVXS package ships no static libraries
+LIB_LIBS += pvxsIoc pvxs
+DBD_INSTALLS += $(PVXS)/dbd/pvxsIoc.dbd
+devOpcua.dbd_SNIPPETS += ../30_devOpcuaPvxs.dbd
+endif
+
 opcua_LIBS += $(EPICS_BASE_IOC_LIBS)
 
 INC += devOpcuaVersion.h

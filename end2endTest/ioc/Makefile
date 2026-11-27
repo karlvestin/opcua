@@ -22,6 +22,14 @@ opcuaTestIoc_SRCS_DEFAULT += opcuaTestIocMain.cpp
 
 opcuaTestIoc_LIBS += opcua
 
+ifdef PVXS
+PVXS_LIB_DIR ?= $(firstword $(wildcard $(PVXS)/lib/$(T_A)) $(wildcard $(PVXS)/lib) $(wildcard $(PVXS)/../lib))
+pvxs_DIR = $(PVXS_LIB_DIR)
+pvxsIoc_DIR = $(PVXS_LIB_DIR)
+USR_LDFLAGS_Linux += -Wl,-rpath,$(PVXS_LIB_DIR)
+opcuaTestIoc_LIBS += pvxsIoc pvxs
+endif
+
 opcuaTestIoc_LIBS += $(EPICS_BASE_IOC_LIBS)
 
 ifdef UASDK

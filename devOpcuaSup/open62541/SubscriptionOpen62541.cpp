@@ -22,15 +22,134 @@
 #include <open62541/client_subscriptions.h>
 
 #include <iostream>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <map>
 #include <algorithm>
+#include <vector>
 
 // Note: No guard needed for UA_Client_* functions calls because SubscriptionOpen62541 methods
 // are either called by UA_Client_run_iterate via SessionOpen62541::connectionStatusChanged
 // or via guarded Session methods
 
 namespace DevOpcua {
+
+namespace {
+
+bool
+eventVariantToNumber(const UA_Variant &value, long double &number)
+{
+    if (!UA_Variant_isScalar(&value) || !value.type || !value.data)
+        return false;
+
+    switch (value.type->typeKind) {
+    case UA_DATATYPEKIND_BOOLEAN: number = *static_cast<const UA_Boolean *>(value.data); return true;
+    case UA_DATATYPEKIND_SBYTE: number = *static_cast<const UA_SByte *>(value.data); return true;
+    case UA_DATATYPEKIND_BYTE: number = *static_cast<const UA_Byte *>(value.data); return true;
+    case UA_DATATYPEKIND_INT16: number = *static_cast<const UA_Int16 *>(value.data); return true;
+    case UA_DATATYPEKIND_UINT16: number = *static_cast<const UA_UInt16 *>(value.data); return true;
+    case UA_DATATYPEKIND_INT32: number = *static_cast<const UA_Int32 *>(value.data); return true;
+    case UA_DATATYPEKIND_UINT32: number = *static_cast<const UA_UInt32 *>(value.data); return true;
+    case UA_DATATYPEKIND_INT64: number = *static_cast<const UA_Int64 *>(value.data); return true;
+    case UA_DATATYPEKIND_UINT64: number = *static_cast<const UA_UInt64 *>(value.data); return true;
+    case UA_DATATYPEKIND_FLOAT: number = *static_cast<const UA_Float *>(value.data); return true;
+    case UA_DATATYPEKIND_DOUBLE: number = *static_cast<const UA_Double *>(value.data); return true;
+    case UA_DATATYPEKIND_ENUM: number = *static_cast<const UA_Int32 *>(value.data); return true;
+    default: return false;
+    }
+}
+
+bool
+convertEventField(const EventFieldInfo &field, const UA_Variant &value, EventFieldValue &result)
+{
+    if (!UA_Variant_isScalar(&value) || !value.type || !value.data)
+        return false;
+
+    if (field.type == EventFieldType::string) {
+        if (value.type == &UA_TYPES[UA_TYPES_STRING]) {
+            const UA_String &text = *static_cast<const UA_String *>(value.data);
+            if (text.length)
+                result.stringValue.assign(reinterpret_cast<const char *>(text.data), text.length);
+            else
+                result.stringValue.clear();
+            return true;
+        }
+        if (value.type == &UA_TYPES[UA_TYPES_LOCALIZEDTEXT]) {
+            const UA_LocalizedText &text = *static_cast<const UA_LocalizedText *>(value.data);
+            if (text.text.length)
+                result.stringValue.assign(reinterpret_cast<const char *>(text.text.data), text.text.length);
+            else
+                result.stringValue.clear();
+            return true;
+        }
+        return false;
+    }
+
+    if (field.type == EventFieldType::boolean) {
+        if (value.type != &UA_TYPES[UA_TYPES_BOOLEAN])
+            return false;
+        result.booleanValue = *static_cast<const UA_Boolean *>(value.data) != 0;
+        return true;
+    }
+
+    long double number;
+    if (!eventVariantToNumber(value, number) || !std::isfinite(number))
+        return false;
+
+    switch (field.type) {
+    case EventFieldType::int32:
+        if (number < std::numeric_limits<std::int32_t>::min() ||
+                number > std::numeric_limits<std::int32_t>::max())
+            return false;
+        result.int32Value = static_cast<std::int32_t>(number);
+        return true;
+    case EventFieldType::int64:
+        if (number < static_cast<long double>(std::numeric_limits<std::int64_t>::min()) ||
+                number > static_cast<long double>(std::numeric_limits<std::int64_t>::max()))
+            return false;
+        result.int64Value = static_cast<std::int64_t>(number);
+        return true;
+    case EventFieldType::doublePrecision:
+        result.doubleValue = static_cast<double>(number);
+        return true;
+    case EventFieldType::boolean:
+    case EventFieldType::string:
+        break;
+    }
+    return false;
+}
+
+void
+publishEventFields(ItemOpen62541 &item, size_t count, UA_Variant *values)
+{
+    const auto &fields = item.linkinfo.eventFields;
+    if (fields.empty())
+        return;
+    if (count != fields.size() + 1 || !values) {
+        errlogPrintf("%s: event notification field count does not match configured payload\n",
+                     item.recConnector->getRecordName());
+        return;
+    }
+
+    std::vector<EventFieldValue> converted(fields.size());
+    for (size_t i = 0; i < fields.size(); i++) {
+        if (!convertEventField(fields[i], values[i + 1], converted[i])) {
+            errlogPrintf("%s: cannot convert OPC UA event field '%s' to configured PVA type\n",
+                         item.recConnector->getRecordName(), fields[i].name.c_str());
+            return;
+        }
+    }
+
+    try {
+        item.recConnector->publishEventFields(converted);
+    } catch (const std::exception &e) {
+        errlogPrintf("%s: failed to publish OPC UA event payload: %s\n",
+                     item.recConnector->getRecordName(), e.what());
+    }
+}
+
+} // namespace
 
 Registry<SubscriptionOpen62541> SubscriptionOpen62541::subscriptions;
 
@@ -176,17 +295,29 @@ SubscriptionOpen62541::addMonitoredItems ()
             if (it->linkinfo.isEvent) {
                 monitoredItemCreateRequest.itemToMonitor.attributeId = UA_ATTRIBUTEID_EVENTNOTIFIER;
                 monitoredItemCreateRequest.requestedParameters.samplingInterval = 0.0;
-                UA_QualifiedName eventId = UA_QUALIFIEDNAME(0, const_cast<char*>("EventId"));
-                UA_SimpleAttributeOperand operand;
-                UA_SimpleAttributeOperand_init(&operand);
-                operand.typeDefinitionId = UA_NODEID_NUMERIC(0, UA_NS0ID_BASEEVENTTYPE);
-                operand.browsePathSize = 1;
-                operand.browsePath = &eventId;
-                operand.attributeId = UA_ATTRIBUTEID_VALUE;
+                const size_t selectedCount = it->linkinfo.eventFields.size() + 1;
+                auto selectClauses = static_cast<UA_SimpleAttributeOperand *>(
+                    UA_Array_new(selectedCount, &UA_TYPES[UA_TYPES_SIMPLEATTRIBUTEOPERAND]));
+                for (size_t selectIndex = 0; selectIndex < selectedCount; selectIndex++) {
+                    UA_SimpleAttributeOperand_init(&selectClauses[selectIndex]);
+                    selectClauses[selectIndex].typeDefinitionId = UA_NODEID_NUMERIC(0, UA_NS0ID_BASEEVENTTYPE);
+                    selectClauses[selectIndex].browsePathSize = 1;
+                    selectClauses[selectIndex].browsePath = static_cast<UA_QualifiedName *>(
+                        UA_Array_new(1, &UA_TYPES[UA_TYPES_QUALIFIEDNAME]));
+                    UA_QualifiedName_init(&selectClauses[selectIndex].browsePath[0]);
+                    if (selectIndex == 0) {
+                        selectClauses[selectIndex].browsePath[0] = UA_QUALIFIEDNAME_ALLOC(0, "EventId");
+                    } else {
+                        const EventFieldInfo &field = it->linkinfo.eventFields[selectIndex - 1];
+                        selectClauses[selectIndex].browsePath[0].namespaceIndex = field.namespaceIndex;
+                        selectClauses[selectIndex].browsePath[0].name = UA_STRING_ALLOC(field.browseName.c_str());
+                    }
+                    selectClauses[selectIndex].attributeId = UA_ATTRIBUTEID_VALUE;
+                }
                 UA_EventFilter eventFilter;
                 UA_EventFilter_init(&eventFilter);
-                eventFilter.selectClausesSize = 1;
-                eventFilter.selectClauses = &operand;
+                eventFilter.selectClausesSize = selectedCount;
+                eventFilter.selectClauses = selectClauses;
 
                 UA_NodeId eventTypeId = it->linkinfo.eventTypeIdentifierIsNumeric
                     ? UA_NODEID_NUMERIC(it->linkinfo.eventTypeNamespaceIndex,
@@ -217,11 +348,13 @@ SubscriptionOpen62541::addMonitoredItems ()
                     session.client, subscriptionSettings.subscriptionId, UA_TIMESTAMPSTORETURN_NEITHER,
                     monitoredItemCreateRequest, it,
                     [] (UA_Client *, UA_UInt32, void *, UA_UInt32, void *context,
-                        size_t, UA_Variant *) {
+                        size_t fieldsSize, UA_Variant *fields) {
                         auto item = static_cast<ItemOpen62541*>(context);
+                        publishEventFields(*item, fieldsSize, fields);
                         item->setIncomingEvent(ProcessReason::incomingData);
                         item->recConnector->requestRecordProcessing(ProcessReason::incomingData);
                     }, nullptr);
+                UA_Array_delete(selectClauses, selectedCount, &UA_TYPES[UA_TYPES_SIMPLEATTRIBUTEOPERAND]);
             } else {
                 monitoredItemCreateResult = UA_Client_MonitoredItems_createDataChange(
                     session.client, subscriptionSettings.subscriptionId, UA_TIMESTAMPSTORETURN_BOTH,

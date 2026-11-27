@@ -180,6 +180,33 @@ RecordConnector::RecordConnector (dbCommon *prec)
 }
 
 void
+RecordConnector::configureEventPublisher()
+{
+    if (!plinkinfo || !plinkinfo->isEvent || plinkinfo->eventFields.empty())
+        return;
+#ifdef OPCUA_WITH_PVXS
+    eventPublisher.reset(new EventPublisher(prec->name, plinkinfo->eventFields));
+#else
+    errlogPrintf("%s: OPC UA event payload fields require PVXS; continuing with CA event support only\n",
+                 prec->name);
+#endif
+}
+
+bool
+RecordConnector::publishEventFields(const std::vector<EventFieldValue> &values)
+{
+#ifdef OPCUA_WITH_PVXS
+    if (eventPublisher) {
+        eventPublisher->post(values);
+        return true;
+    }
+#else
+    (void)values;
+#endif
+    return false;
+}
+
+void
 RecordConnector::requestRecordProcessing (const ProcessReason reason)
 {
     if (debug() > 5)
